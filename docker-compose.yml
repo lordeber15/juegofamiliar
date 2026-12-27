@@ -1,0 +1,30 @@
+name: trivia-familiar
+
+services:
+  trivia:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PUERTO:-8095}:8080"
+    environment:
+      BD_HOST: ${BD_HOST:-postgres_db}
+      BD_PORT: ${BD_PORT:-5432}
+      BD_NAME: ${BD_NAME:?Falta BD_NAME en el archivo .env}
+      BD_USER: ${BD_USER:?Falta BD_USER en el archivo .env}
+      BD_PASSWORD: ${BD_PASSWORD:?Falta BD_PASSWORD en el archivo .env}
+      GOMEMLIMIT: 48MiB
+    networks: [bd]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "/trivia", "salud"]
+      interval: 60s
+      timeout: 5s
+      start_period: 10s
+
+networks:
+  bd:
+    external: true
+    name: ${BD_RED:-postgres_default}

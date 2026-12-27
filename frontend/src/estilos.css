@@ -1,0 +1,48 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Figtree', system-ui, sans-serif;
+  --font-titulo: 'Lilita One', 'Figtree', sans-serif;
+  --color-panel: #1d1b18;
+  --color-panel2: #2b2824;
+  --color-linea: #6b645a;
+  --color-tenue: #c9c0b2;
+  --color-crema: #fff8ec;
+  --color-coral: #ff7a59;
+  --color-maiz: #ffd04a;
+  --color-menta: #67d6a8;
+}
+
+/* Negro puro y sin animaciones: es lo que menos batería gasta en pantallas OLED. */
+@layer base {
+  html {
+    color-scheme: dark;
+    background: #000;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-black font-sans text-base leading-normal font-medium text-crema;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  h1,
+  h2 {
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-crema);
+    outline-offset: 3px;
+  }
+  h1:focus {
+    outline: none;
+  }
+  ::selection {
+    background: var(--color-maiz);
+    color: #000;
+  }
+}

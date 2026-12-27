@@ -1,0 +1,26 @@
+# Secretos: solo se sube .env.example
+.env
+.env.*
+!.env.example
+
+# Dependencias y compilados
+node_modules/
+dist/
+dev-dist/
+*.tsbuildinfo
+backend/trivia
+*.test
+*.out
+
+# La PWA compilada se copia aquí al construir; el index.html de relleno sí se sube
+backend/web/*
+!backend/web/index.html
+
+# Registros, respaldos de la base y archivos del sistema o del editor
+*.log
+*.sql.gz
+*.dump
+.DS_Store
+.idea/
+.vscode/
+*.swp
