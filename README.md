@@ -19,6 +19,13 @@ Las tablas se crean solas en el esquema `trivia`; las preguntas incluidas se car
 - **Un solo teléfono:** en trivia hay un reloj común de 40 a 50 segundos por ronda; cada respuesta pasa el turno.
 - **Cada quien con el suyo:** se crea una sala con código; cada jugador responde todas las que pueda en su turno.
 
+Si hay empate en el primer lugar, la pantalla final ofrece desempatar:
+
+- **Sorteo de dedos:** cada quien pone el dedo en su color. Con tres o más empatados pasan dos; con dos, decide.
+- **Muerte súbita:** una pregunta de 20 segundos por persona; quien falla queda fuera y, si fallan todos, se repite.
+
+Quien gana el desempate suma un punto de oro.
+
 ## A distancia e instalación como app
 
 Instalar la app, jugar sin conexión y el botón nativo de compartir necesitan HTTPS. Pon un dominio

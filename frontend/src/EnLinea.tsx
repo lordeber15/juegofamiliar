@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { dispositivo, ErrorApi, guardado, pedir, type Nivel } from './api'
+import { NOTA_MUERTE, PantallaDedos } from './desempate'
 import { BotonesVoto, CambioDeTurno, Final, notaTurno, Opciones, PantallaPregunta, PantallaResumen, PantallaReto, type PreguntaVisible, type Respuesta } from './juego'
 import { despertar } from './sonido'
 import { Aviso, Boton, colorDe, ElegirJuego, Enlace, Ficha, Pantalla, Titulo, Volver, type Eleccion } from './ui'
@@ -17,7 +18,7 @@ interface JugadorSala {
 }
 interface Vista {
   codigo: string
-  fase: 'sala' | 'turno' | 'pregunta' | 'reto' | 'resultado' | 'final'
+  fase: 'sala' | 'turno' | 'pregunta' | 'reto' | 'resultado' | 'final' | 'dedos'
   yo: number
   anfitrion: number
   jugadores: JugadorSala[]
@@ -34,6 +35,8 @@ interface Vista {
   elegida: number
   reto?: { texto: string; regla: string; emitidos: number; total: number; miVoto: boolean | null }
   gano: boolean
+  empatados: number[] | null
+  desempate?: { vivos: number[]; vuelta: number; nota: string; dedos: number[]; quedan: number; sorteando: boolean; elegidos: number[] }
 }
 
 const CLAVE = 'sala'
@@ -258,29 +261,52 @@ function EnSala({ sesion, perdida, salir }: { sesion: Sesion; perdida: (mensaje:
     return <Espera v={v} soyAnfitrion={soyAnfitrion} aviso={problema} elegir={() => setEligiendo(true)} salir={abandonar} />
   }
 
+  const d = v.desempate
+  const vivos = d ? v.jugadores.filter((j) => d.vivos.includes(j.id)) : v.jugadores
+  const empatados = v.empatados?.length ?? 0
+  const terminar = soyAnfitrion ? { texto: d ? 'Dejar en empate' : 'Terminar', hacer: () => void hacer('terminar') } : { texto: 'Salir', hacer: abandonar }
+
   if (v.fase === 'final')
     return (
       <>
-        <Final jugadores={v.jugadores}>
-          {soyAnfitrion ? <Boton onClick={() => hacer('revancha')}>Jugar otra vez</Boton> : <Aviso>{`Si quieren revancha, ${v.jugadores.find((j) => j.id === v.anfitrion)?.nombre} puede empezarla.`}</Aviso>}
+        <Final jugadores={v.jugadores} empatados={empatados} desempatar={soyAnfitrion ? (juego) => void hacer('desempatar', { juego }) : undefined}>
+          {soyAnfitrion ? (
+            <Boton borde={empatados > 1} onClick={() => hacer('revancha')}>
+              Jugar otra vez
+            </Boton>
+          ) : (
+            <Aviso>{`${v.jugadores.find((j) => j.id === v.anfitrion)?.nombre} puede empezar ${empatados > 1 ? 'el desempate o la revancha' : 'la revancha'}.`}</Aviso>
+          )}
           <Enlace onClick={abandonar}>Salir de la sala</Enlace>
         </Final>
         {barra}
       </>
     )
 
-  const ronda = `Ronda ${v.ronda} de ${v.rondas}`
+  if (d && v.fase === 'dedos')
+    return (
+      <>
+        <PantallaDedos jugadores={vivos} {...d} puede={(id) => id === v.yo && !d.dedos.includes(id)} poner={() => void hacer('dedo')} terminar={terminar}>
+          <p role="status" className="min-h-6 text-center font-bold">
+            {d.elegidos.length || d.sorteando ? '' : !d.vivos.includes(v.yo) ? 'Mira quién sale.' : d.dedos.includes(v.yo) ? 'Faltan los demás.' : 'Toca tu color.'}
+          </p>
+        </PantallaDedos>
+        {barra}
+      </>
+    )
+
+  const ronda = d ? `Muerte súbita, vuelta ${d.vuelta}` : `Ronda ${v.ronda} de ${v.rondas}`
   if (v.fase === 'turno')
     return (
       <>
         <CambioDeTurno
-          key={v.turno}
+          key={d ? `d${d.vuelta}-${v.turno}` : v.turno}
           jugador={jugador}
-          jugadores={v.jugadores}
+          jugadores={vivos}
           ronda={ronda}
           frase={miTurno ? 'Te toca a ti,' : jugador.conectado ? 'Le toca a' : 'Esperando que vuelva'}
-          nota={notaTurno(v.trivia, v.tiempo)}
-          terminar={soyAnfitrion ? { texto: 'Terminar', hacer: () => hacer('terminar') } : { texto: 'Salir', hacer: abandonar }}
+          nota={d ? d.nota || NOTA_MUERTE : notaTurno(v.trivia, v.tiempo)}
+          terminar={terminar}
           listo={
             miTurno
               ? () => {
@@ -318,6 +344,7 @@ function EnSala({ sesion, perdida, salir }: { sesion: Sesion; perdida: (mensaje:
           }}
           tiempo={Math.max(1, v.tiempo)}
           aciertos={aciertos}
+          muerte={d !== undefined}
         />
         {barra}
       </>

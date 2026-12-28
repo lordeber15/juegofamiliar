@@ -105,8 +105,9 @@ export async function cargarMazo(): Promise<Mazo> {
   }
 }
 
+/** Tras un desempate se vuelve a guardar la misma partida, ya con el punto de oro. */
 export function guardarPartida(p: Partida) {
-  guardado.poner('pendientes', [...(guardado.leer<Partida[]>('pendientes') ?? []), p])
+  guardado.poner('pendientes', [...(guardado.leer<Partida[]>('pendientes') ?? []).filter((x) => x.id !== p.id), p])
   return enviarPendientes()
 }
 
@@ -122,7 +123,7 @@ export async function enviarPendientes() {
         // Un rechazo definitivo se descarta; lo demás se reintenta al volver a abrir.
         if (!(e instanceof ErrorApi) || e.estado !== 400) return
       }
-      guardado.poner('pendientes', (guardado.leer<Partida[]>('pendientes') ?? []).filter((x) => x.id !== p.id))
+      guardado.poner('pendientes', (guardado.leer<Partida[]>('pendientes') ?? []).filter((x) => JSON.stringify(x) !== JSON.stringify(p)))
     }
   } finally {
     enviando = false

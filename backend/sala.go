@@ -54,7 +54,7 @@ type Sala struct {
 	mu        sync.Mutex
 	codigo    string
 	jugadores []*Jugador
-	fase      string // sala, turno, pregunta, reto, resultado, final
+	fase      string // sala, turno, pregunta, reto, resultado, final, dedos
 	juego     string
 	rondas    int
 	ronda     int
@@ -75,6 +75,8 @@ type Sala struct {
 	tiempo      time.Duration // lo que dura un turno de trivia
 	finTurno    time.Time
 	respuestas  []VistaRespuesta
+	desempate   *Desempate // nil salvo mientras se desempata
+	guardada    Partida    // la última terminada, por si el desempate la corrige
 
 	vence      time.Time
 	seq        int
@@ -241,7 +243,11 @@ func (s *Sala) sacarPregunta(nivel string) *Pregunta {
 }
 
 func (s *Sala) listo() error {
-	s.jugadas++
+	if s.desempate != nil {
+		s.desempate.jugo = true
+	} else {
+		s.jugadas++
+	}
 	if s.esReto {
 		if len(s.mazo.Retos) == 0 {
 			return errJuego("No hay retos cargados.")
@@ -260,8 +266,15 @@ func (s *Sala) listo() error {
 		s.programar(tiempoReto, s.resolverReto)
 		return nil
 	}
-	s.finTurno = time.Now().Add(s.tiempo)
+	s.finTurno = time.Now().Add(s.tiempoTrivia())
 	return s.siguientePregunta()
+}
+
+func (s *Sala) tiempoTrivia() time.Duration {
+	if s.desempate != nil {
+		return tiempoMuerte
+	}
+	return s.tiempo
 }
 
 func (s *Sala) siguientePregunta() error {
@@ -279,6 +292,10 @@ func (s *Sala) siguientePregunta() error {
 }
 
 func (s *Sala) resolverPregunta(i int) {
+	if s.desempate != nil {
+		s.responderMuerte(i)
+		return
+	}
 	bien := i == s.correcta
 	pausa := pausaMal
 	if bien {
@@ -295,6 +312,10 @@ func (s *Sala) resolverPregunta(i int) {
 }
 
 func (s *Sala) cerrarTrivia() {
+	if s.desempate != nil {
+		s.fallarMuerte()
+		return
+	}
 	s.fase = "resultado"
 	s.programar(tiempoResultado, s.avanzar)
 }
@@ -343,18 +364,26 @@ func (s *Sala) resolverReto() {
 	s.resultado(si > 0 && si*2 >= len(s.votos))
 }
 
+func (s *Sala) puntajes() []Puntaje {
+	var r []Puntaje
+	for _, j := range s.jugadores {
+		r = append(r, Puntaje{j.nombre, j.puntos})
+	}
+	return r
+}
+
 func (s *Sala) terminar() {
 	s.parar()
-	s.fase = "final"
+	s.fase, s.desempate = "final", nil
 	if s.jugadas == 0 || s.alTerminar == nil {
 		return
 	}
 	p := Partida{ID: uuid(), Modo: "sala", Juego: s.juego, Rondas: s.rondas, Jugada: time.Now()}
+	p.Jugadores = s.puntajes()
 	for _, j := range s.jugadores {
-		p.Jugadores = append(p.Jugadores, Puntaje{j.nombre, j.puntos})
 		p.dispositivos = append(p.dispositivos, j.dispositivo)
 	}
-	s.jugadas = 0
+	s.jugadas, s.guardada = 0, p
 	go s.alTerminar(p)
 }
 
@@ -461,6 +490,7 @@ func (s *Sala) actuar(token string, a Accion, traerMazo func() (Mazo, error)) er
 			return errJuego("Elige un juego y el número de rondas.")
 		}
 		s.juego, s.rondas, s.ronda, s.pos, s.jugadas = a.Juego, a.Rondas, 1, 0, 0
+		s.guardada = Partida{}
 		s.mazo, s.retosUsados, s.tiempo = mazo, 0, time.Duration(a.Tiempo)*time.Second
 		s.iniciarTurno()
 	case "listo":
@@ -484,6 +514,14 @@ func (s *Sala) actuar(token string, a Accion, traerMazo func() (Mazo, error)) er
 		if jugando && yo == s.anfitrion() {
 			s.terminar()
 		}
+	case "desempatar":
+		if s.fase == "final" && yo == s.anfitrion() {
+			return s.desempatar(a.Juego)
+		}
+	case "dedo":
+		if s.fase == "dedos" {
+			s.ponerDedo(yo)
+		}
 	case "revancha":
 		if s.fase == "final" && yo == s.anfitrion() {
 			s.jugadores = slices.DeleteFunc(s.jugadores, func(j *Jugador) bool { return j.fuera })
@@ -498,7 +536,9 @@ func (s *Sala) actuar(token string, a Accion, traerMazo func() (Mazo, error)) er
 			return nil
 		}
 		yo.fuera = true
-		if jugando && s.activos() < 2 {
+		if s.desempate != nil {
+			s.salirDesempate(yo)
+		} else if jugando && s.activos() < 2 {
 			s.terminar()
 		} else if esMiTurno {
 			s.avanzar()
@@ -561,6 +601,8 @@ type Vista struct {
 	Elegida    int              `json:"elegida"`
 	Reto       *VistaReto       `json:"reto,omitempty"`
 	Gano       bool             `json:"gano"`
+	Empatados  []int            `json:"empatados"` // en la final: quienes pueden desempatar
+	Desempate  *VistaDesempate  `json:"desempate,omitempty"`
 }
 
 func (s *Sala) vista(yo *Jugador) Vista {
@@ -571,15 +613,21 @@ func (s *Sala) vista(yo *Jugador) Vista {
 	for _, j := range s.jugadores {
 		v.Jugadores = append(v.Jugadores, VistaJugador{j.id, j.nombre, j.nivel, j.puntos, j.conexiones > 0 && !j.fuera})
 	}
+	if s.fase == "final" {
+		v.Empatados = ids(s.empatados())
+	}
 	if s.fase == "sala" || s.fase == "final" {
 		return v
 	}
 	v.Turno, v.Siguiente, v.Ultimo = s.actual().id, s.siguienteActivo().id, s.esUltimo()
+	if s.desempate != nil {
+		v.Desempate, v.Ultimo = s.desempate.vista(), true
+	}
 	if !s.vence.IsZero() {
 		v.Restante = max(0, time.Until(s.vence).Milliseconds())
 	}
-	v.Trivia, v.Tiempo = !s.esReto, int(s.tiempo.Seconds())
-	if s.fase == "turno" {
+	v.Trivia, v.Tiempo = !s.esReto, int(s.tiempoTrivia().Seconds())
+	if s.fase == "turno" || s.fase == "dedos" {
 		return v
 	}
 	if s.esReto {
@@ -623,6 +671,7 @@ func (s *Sala) desconectar(j *Jugador, c chan struct{}) {
 	j.conexiones--
 	delete(s.oyentes, c)
 	s.revisarVotos()
+	s.revisarDedos()
 	s.avisar()
 }
 

@@ -14,7 +14,7 @@ export const colorDe = (id: number) => FICHAS[id % 6].color
 export function Ficha({ id, ancho, encoge }: { id: number; ancho: number; encoge?: boolean }) {
   const { color, cabeza } = FICHAS[id % 6]
   return (
-    <svg width={ancho} height={ancho * 1.4} viewBox="0 0 100 140" aria-hidden="true" className={encoge ? 'h-auto min-w-0' : 'flex-none'}>
+    <svg width={ancho} height={ancho * 1.4} viewBox="0 0 100 140" aria-hidden="true" className={encoge ? 'h-auto max-w-full min-w-0' : 'flex-none'}>
       <path
         fill={color}
         d="M50 52C62 52 64 70 68 88C72 104 88 108 88 124V132Q88 136 84 136H16Q12 136 12 132V124C12 108 28 104 32 88C36 70 38 52 50 52Z"

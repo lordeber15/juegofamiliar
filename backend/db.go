@@ -25,6 +25,9 @@ var semilla []byte
 //go:embed semilla2.json
 var semilla2 []byte
 
+//go:embed semilla3.json
+var semilla3 []byte
+
 type Pregunta struct {
 	ID          int64    `json:"id"`
 	Nivel       string   `json:"nivel"`
@@ -111,7 +114,7 @@ func (a *Almacen) preparar(ctx context.Context) error {
 		for _, l := range []struct {
 			id    string
 			datos []byte
-		}{{"inicial", semilla}, {"200-mas", semilla2}} {
+		}{{"inicial", semilla}, {"200-mas", semilla2}, {"retos-mas", semilla3}} {
 			if err := cargarLote(ctx, tx, l.id, l.datos); err != nil {
 				return fmt.Errorf("lote %s: %w", l.id, err)
 			}
@@ -168,13 +171,26 @@ func huella(dispositivo string) []byte {
 	return h[:]
 }
 
-// guardar es idempotente: reenviar la misma partida no la duplica.
+// guardar es idempotente: reenviar la misma partida no la duplica. Tras un desempate llega otra vez
+// con el punto de oro: solo pueden subir los puntos, y solo desde un teléfono que ya estaba en ella.
 func (a *Almacen) guardar(ctx context.Context, p Partida) error {
 	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		res, err := tx.Exec(ctx, `INSERT INTO trivia.partidas (id, modo, juego, rondas, jugada) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
 			p.ID, p.Modo, p.Juego, p.Rondas, p.Jugada)
-		if err != nil || res.RowsAffected() == 0 {
+		if err != nil {
 			return err
+		}
+		if res.RowsAffected() == 0 {
+			for i, j := range p.Jugadores {
+				if _, err := tx.Exec(ctx, `
+					UPDATE trivia.partida_jugadores SET puntos = $4
+					WHERE partida_id = $1 AND orden = $2 AND nombre = $3 AND puntos < $4
+					  AND EXISTS (SELECT FROM trivia.partida_dispositivos WHERE partida_id = $1 AND dispositivo = ANY($5))`,
+					p.ID, i, j.Nombre, j.Puntos, p.dispositivos); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		for i, j := range p.Jugadores {
 			if _, err := tx.Exec(ctx, `INSERT INTO trivia.partida_jugadores VALUES ($1,$2,$3,$4)`, p.ID, i, j.Nombre, j.Puntos); err != nil {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { BotonesDesempate, type Desempatar } from './desempate'
 import { cuentaAtras, estaMudo, ponerMudo } from './sonido'
 import { Boton, colorDe, Enlace, Ficha, Pantalla, Titulo } from './ui'
 
@@ -172,6 +173,7 @@ export function PantallaPregunta({
   aciertos,
   elegida,
   elegir,
+  muerte,
 }: {
   jugador: JugadorVisible
   pregunta: PreguntaVisible
@@ -180,6 +182,7 @@ export function PantallaPregunta({
   aciertos: number
   elegida: number
   elegir: (i: number) => void
+  muerte?: boolean
 }) {
   const color = colorDe(jugador.id)
   const respondida = pregunta.correcta >= 0
@@ -199,11 +202,13 @@ export function PantallaPregunta({
       </div>
       <Opciones pregunta={pregunta} elegida={elegida} marca="Tu respuesta" elegir={elegir} />
       <p role="status" className="min-h-9 text-center font-titulo text-[22px]">
-        {respondida ? (elegida === pregunta.correcta ? '¡Bien! +10' : 'Casi. Va la siguiente') : aciertos > 0 && `${aciertos} ${aciertos === 1 ? 'acierto' : 'aciertos'}`}
+        {respondida ? (elegida === pregunta.correcta ? (muerte ? '¡Sigues dentro!' : '¡Bien! +10') : muerte ? FALLO_MUERTE : 'Casi. Va la siguiente') : aciertos > 0 && `${aciertos} ${aciertos === 1 ? 'acierto' : 'aciertos'}`}
       </p>
     </Pantalla>
   )
 }
+
+const FALLO_MUERTE = 'Te salvas solo si fallan todos'
 
 /** Un solo reloj para todos: cada respuesta pasa el teléfono. Solo dice si acertó, no cuál era la correcta. */
 export function PantallaRelevo({
@@ -214,6 +219,7 @@ export function PantallaRelevo({
   tiempo,
   resultado,
   elegir,
+  muerte,
 }: {
   jugador: JugadorVisible
   siguiente: JugadorVisible
@@ -222,12 +228,13 @@ export function PantallaRelevo({
   tiempo: number
   resultado: boolean | null
   elegir: (i: number) => void
+  muerte?: boolean
 }) {
   const color = colorDe(jugador.id)
   return (
     <Pantalla>
       <Reloj segundos={segundos} tiempo={tiempo} color={color}>
-        <span className="flex-1 text-[22px]">{jugador.puntos} puntos</span>
+        <span className="flex-1 text-[22px]">{muerte ? 'Muerte súbita' : `${jugador.puntos} puntos`}</span>
       </Reloj>
       <div className="flex items-center gap-4">
         <Ficha id={jugador.id} ancho={64} />
@@ -254,9 +261,19 @@ export function PantallaRelevo({
             <circle cx="50" cy="50" r="50" stroke="none" className={resultado ? 'fill-menta' : 'fill-coral'} />
             <path d={resultado ? 'M28 52L44 68L73 35' : 'M33 33L67 67M67 33L33 67'} />
           </svg>
-          <p className="font-titulo text-4xl">{resultado ? 'Correcto +10' : 'Incorrecto'}</p>
+          <p className="font-titulo text-4xl">{!resultado ? 'Incorrecto' : muerte ? 'Correcto' : 'Correcto +10'}</p>
           <p className="text-xl font-bold">
-            Pasa a <span style={{ color: colorDe(siguiente.id) }}>{siguiente.nombre}</span>
+            {muerte ? (
+              resultado ? (
+                '¡Sigues dentro!'
+              ) : (
+                FALLO_MUERTE
+              )
+            ) : (
+              <>
+                Pasa a <span style={{ color: colorDe(siguiente.id) }}>{siguiente.nombre}</span>
+              </>
+            )}
           </p>
         </div>
       )}
@@ -366,7 +383,8 @@ export function ordenar<T extends JugadorVisible>(jugadores: T[]) {
     .sort((a, b) => a.puesto - b.puesto)
 }
 
-export function Final({ jugadores, children }: { jugadores: JugadorVisible[]; children: ReactNode }) {
+/** empatados: cuántas personas pueden desempatar el primer lugar; sin desempatar, no se ofrece. */
+export function Final({ jugadores, empatados = 0, desempatar, children }: { jugadores: JugadorVisible[]; empatados?: number; desempatar?: Desempatar; children: ReactNode }) {
   const tabla = ordenar(jugadores)
   const primeros = tabla.filter((j) => j.puesto === 1)
   const podio = primeros.length > 3 ? primeros : [tabla[1], tabla[0], tabla[2]].filter(Boolean)
@@ -397,7 +415,10 @@ export function Final({ jugadores, children }: { jugadores: JugadorVisible[]; ch
           </li>
         ))}
       </ol>
-      <div className="flex flex-col gap-2">{children}</div>
+      <div className="flex flex-col gap-2">
+        {desempatar && empatados > 1 && <BotonesDesempate cuantos={empatados} desempatar={desempatar} />}
+        {children}
+      </div>
     </Pantalla>
   )
 }
